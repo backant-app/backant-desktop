@@ -1,0 +1,48 @@
+name: Backant Desktop CI (macOS)
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    paths-ignore:
+      - '**/*.md'
+  pull_request:
+    branches:
+      - main
+      - develop
+    paths-ignore:
+      - '**/*.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-macos:
+    name: Build & Verify macOS App
+    runs-on: macos-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify Swift toolchain & VERSION
+        run: |
+          swift --version
+          test -s VERSION
+          echo "Desktop VERSION=$(cat VERSION)"
+
+      - name: Verify shell script syntax
+        run: |
+          bash -n scripts/build-app.sh
+          bash -n scripts/build-dmg.sh
+
+      - name: Build Backant.app
+        run: |
+          chmod +x scripts/build-app.sh
+          ./scripts/build-app.sh
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" dist/Backant.app/Contents/Info.plist

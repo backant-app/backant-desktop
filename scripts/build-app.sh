@@ -6,7 +6,12 @@ cd "$ROOT_DIR"
 
 APP_NAME="Backant"
 BUNDLE_ID="app.backant.desktop"
-VERSION="0.3.0"
+VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
+if [ -z "$VERSION" ]; then
+  echo "✖ VERSION file is empty or missing at $ROOT_DIR/VERSION"
+  exit 1
+fi
+BUILD_NUMBER="$(echo "$VERSION" | awk -F. '{ printf "%d", ($1 * 10000) + ($2 * 100) + $3 }')"
 APP_BUNDLE="$ROOT_DIR/dist/${APP_NAME}.app"
 
 echo "🔨 Building ${APP_NAME} (release)..."
@@ -66,7 +71,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundleShortVersionString</key>
   <string>${VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>3</string>
+  <string>${BUILD_NUMBER}</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>

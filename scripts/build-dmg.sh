@@ -5,7 +5,11 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 APP_NAME="Backant"
-VERSION="$(grep -E '^VERSION=' "$ROOT_DIR/scripts/build-app.sh" | head -n 1 | cut -d'"' -f2)"
+VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
+if [ -z "$VERSION" ]; then
+  echo "✖ VERSION file is empty or missing at $ROOT_DIR/VERSION"
+  exit 1
+fi
 ARCH="$(uname -m)"
 APP_BUNDLE="$ROOT_DIR/dist/${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${VERSION}-${ARCH}.dmg"
