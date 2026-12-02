@@ -290,6 +290,10 @@ struct MainWindowView: View {
 
     private var overviewView: some View {
         VStack(alignment: .leading, spacing: 18) {
+            if !vm.isOnboardingComplete {
+                quickSetupCard
+            }
+
             if !vm.activeAlerts.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Notifications & Updates")
@@ -347,7 +351,12 @@ struct MainWindowView: View {
                 statTile("Remote Servers", value: String(vm.snapshot?.remoteServers.count ?? 0), icon: "server.rack", color: .green) {
                     vm.selectedSection = .servers
                 }
-                statTile("Running Ports", value: String(vm.snapshot?.runningProcesses.count ?? 0), icon: "network", color: .blue) {
+                statTile(
+                    "AI Agents",
+                    value: vm.snapshot?.aiAgents.map { "\($0.installedCount)/\($0.totalCount)" } ?? "—",
+                    icon: "sparkles",
+                    color: (vm.snapshot?.aiAgents?.allCurrent == true) ? .green : .orange
+                ) {
                     vm.selectedSection = .cliRuntime
                 }
                 statTile("Accounts", value: String(vm.snapshot?.accounts.count ?? 0), icon: "person.2.fill", color: .purple) {
@@ -912,6 +921,9 @@ struct MainWindowView: View {
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
+            // AI Coding Agents Global Skill Integration
+            aiAgentsCard
+
             // Running Local Ports Section
             VStack(alignment: .leading, spacing: 10) {
                 Text("Running Local Dev Servers (\(String(procs.count)))")
@@ -1169,6 +1181,228 @@ struct MainWindowView: View {
                 .stroke(acc.isActive ? Color.indigo.opacity(0.28) : Color.primary.opacity(0.06), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 9))
+    }
+
+    // MARK: - Guided Quick Setup & AI Coding Agents
+
+    private var quickSetupCard: some View {
+        let cliInstalled = vm.snapshot?.cli.isInstalled ?? false
+        let signedIn = !(vm.snapshot?.accounts.isEmpty ?? true)
+        let aiSummary = vm.snapshot?.aiAgents
+        let aiReady = aiSummary?.allCurrent == true
+        let completedSteps = (cliInstalled ? 1 : 0) + (signedIn ? 1 : 0) + (aiReady ? 1 : 0)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.indigo)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Get Started with Backant")
+                        .font(.system(size: 14, weight: .bold))
+                    Text("Complete these 3 steps once — then any AI coding agent knows Backant in every new folder.")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                PillBadge(text: "\(completedSteps)/3 Ready", color: completedSteps == 3 ? .green : .indigo)
+            }
+
+            Divider()
+
+            setupStepRow(
+                step: 1,
+                done: cliInstalled,
+                title: "Install Backant CLI",
+                subtitle: cliInstalled
+                    ? "Installed v\(vm.snapshot?.cli.installedVersion ?? "—") (automatically syncs AI skills on update)"
+                    : "Installs backant-cli globally via npm and configures AI agent skills.",
+                actionTitle: vm.isUpgradingCli ? "Installing…" : "Install CLI",
+                disabled: vm.isUpgradingCli
+            ) {
+                vm.installOrUpgradeCli()
+            }
+
+            setupStepRow(
+                step: 2,
+                done: signedIn,
+                title: "Sign In to Backant",
+                subtitle: signedIn
+                    ? "Signed in as \(vm.primaryActiveAccount?.email ?? vm.primaryActiveAccount?.label ?? "Active Account") (macOS Keychain)"
+                    : "Authenticate via browser OAuth 2.1 + PKCE so Desktop, CLI, and AI agents share your session.",
+                actionTitle: "Sign In",
+                disabled: !cliInstalled
+            ) {
+                vm.openLogin(target: .cloud)
+            }
+
+            setupStepRow(
+                step: 3,
+                done: aiReady,
+                title: "Connect AI Coding Agents",
+                subtitle: aiReady
+                    ? "Claude Code, Cursor, Antigravity, and Codex skills synced (\(aiSummary?.installedCount ?? 4)/\(aiSummary?.totalCount ?? 4))"
+                    : "Installs the global Backant skill for Claude Code, Cursor, Antigravity, and Codex.",
+                actionTitle: vm.isSyncingAiAgents ? "Connecting…" : "Connect AI Agents",
+                disabled: !cliInstalled || vm.isSyncingAiAgents
+            ) {
+                vm.syncGlobalAiAgents()
+            }
+        }
+        .padding(16)
+        .background(Color.indigo.opacity(0.06))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.indigo.opacity(0.25), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func setupStepRow(
+        step: Int,
+        done: Bool,
+        title: String,
+        subtitle: String,
+        actionTitle: String,
+        disabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(done ? Color.green.opacity(0.16) : Color.indigo.opacity(0.14))
+                    .frame(width: 24, height: 24)
+                if done {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.green)
+                } else {
+                    Text("\(step)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.indigo)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+            }
+            Spacer()
+            if done {
+                PillBadge(text: "Done", color: .green)
+            } else {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.indigo)
+                    .controlSize(.small)
+                    .disabled(disabled)
+            }
+        }
+    }
+
+    private var aiAgentsCard: some View {
+        let aiSummary = vm.snapshot?.aiAgents
+        let cliInstalled = vm.snapshot?.cli.isInstalled ?? false
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text("AI Coding Agents (Global Skill)")
+                            .font(.system(size: 14, weight: .bold))
+                        if let ai = aiSummary {
+                            PillBadge(
+                                text: ai.allCurrent ? "\(ai.installedCount)/\(ai.totalCount) Connected" : "\(ai.installedCount)/\(ai.totalCount) Synced",
+                                color: ai.allCurrent ? .green : .orange
+                            )
+                        }
+                    }
+                    Text("Tell Claude Code, Cursor, Antigravity, or Codex \"use Backant\" in any empty folder — they know the full CLI and schemas automatically.")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                Button {
+                    vm.copyToClipboard(vm.aiStarterPrompt, label: "AI Starter Prompt")
+                } label: {
+                    Label("Copy Prompt", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button {
+                    vm.syncGlobalAiAgents()
+                } label: {
+                    if vm.isSyncingAiAgents {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label(
+                            (aiSummary?.allCurrent == true) ? "Re-sync Agents" : "Connect All Agents",
+                            systemImage: "sparkles"
+                        )
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint((aiSummary?.allCurrent == true) ? .green : .indigo)
+                .controlSize(.small)
+                .disabled(!cliInstalled || vm.isSyncingAiAgents)
+            }
+
+            Divider()
+
+            if let agents = aiSummary?.agents, !agents.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(agents) { agent in
+                        HStack(spacing: 10) {
+                            Image(systemName: agent.installed ? "checkmark.circle.fill" : "circle.dashed")
+                                .foregroundColor(agent.installed ? (agent.upToDate ? .green : .orange) : .secondary)
+                                .font(.system(size: 13))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(agent.name)
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text(agent.path)
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer()
+                            if !agent.installed {
+                                PillBadge(text: "Not Installed", color: .secondary)
+                            } else if agent.upToDate {
+                                PillBadge(text: "v\(agent.version ?? "—")", color: .green)
+                            } else if agent.modified {
+                                PillBadge(text: "Custom", color: .orange)
+                            } else {
+                                PillBadge(text: "Update Ready", color: .orange)
+                            }
+                        }
+                        .padding(.vertical, 5)
+                        .padding(.horizontal, 9)
+                        .background(Color.primary.opacity(0.03))
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                    }
+                }
+            } else {
+                Text(cliInstalled ? "Update Backant CLI to v0.5.0+ to inspect and sync global AI coding agent skills." : "Install Backant CLI above to enable 1-click AI coding agent integration.")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.secondary)
+            }
+
+            if let log = vm.aiAgentSyncLog {
+                HStack(spacing: 6) {
+                    Image(systemName: log.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundColor(log.ok ? .green : .red)
+                    Text(log.text)
+                        .font(.system(size: 11))
+                        .foregroundColor(log.ok ? .green : .red)
+                    Spacer()
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private func emptyPlaceholder(_ text: String) -> some View {

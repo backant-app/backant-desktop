@@ -283,8 +283,27 @@ final class BackantDataService {
             let actionTarget: String?
         }
 
+        struct RawAiAgent: Decodable {
+            let id: String
+            let name: String
+            let path: String
+            let installed: Bool
+            let version: String?
+            let upToDate: Bool
+            let modified: Bool
+        }
+
+        struct RawAiAgents: Decodable {
+            let cliVersion: String?
+            let installedCount: Int?
+            let totalCount: Int?
+            let allCurrent: Bool?
+            let agents: [RawAiAgent]?
+        }
+
         let generatedAt: String?
         let cli: RawCli?
+        let aiAgents: RawAiAgents?
         let accounts: [RawAccount]?
         let targets: [RawTarget]?
         let projects: [RawProject]?
@@ -317,6 +336,7 @@ final class BackantDataService {
             return BackantSnapshot(
                 generatedAt: Date(),
                 cli: cli,
+                aiAgents: nil,
                 accounts: [],
                 targets: [],
                 projects: [],
@@ -352,6 +372,7 @@ final class BackantDataService {
             return BackantSnapshot(
                 generatedAt: Date(),
                 cli: cli,
+                aiAgents: nil,
                 accounts: [],
                 targets: [],
                 projects: [],
@@ -390,6 +411,7 @@ final class BackantDataService {
             return BackantSnapshot(
                 generatedAt: Date(),
                 cli: cli,
+                aiAgents: nil,
                 accounts: [],
                 targets: [],
                 projects: [],
@@ -536,6 +558,8 @@ final class BackantDataService {
             switch a.actionType {
             case "upgradeCli":
                 action = .upgradeCli
+            case "syncAiAgents":
+                action = .syncAiAgents
             case "login":
                 action = .login(TargetKind(fromRawTarget: a.actionTarget ?? "cloud"))
             case "openUrl":
@@ -555,9 +579,31 @@ final class BackantDataService {
             )
         }
 
+        let aiAgents: AiAgentsSummary? = raw.aiAgents.map { ra in
+            let list: [AiAgentSkillInfo] = (ra.agents ?? []).map { item in
+                AiAgentSkillInfo(
+                    id: item.id,
+                    name: item.name,
+                    path: item.path,
+                    installed: item.installed,
+                    version: item.version,
+                    upToDate: item.upToDate,
+                    modified: item.modified
+                )
+            }
+            return AiAgentsSummary(
+                cliVersion: ra.cliVersion ?? cli.installedVersion ?? "—",
+                installedCount: ra.installedCount ?? list.filter { $0.installed }.count,
+                totalCount: ra.totalCount ?? list.count,
+                allCurrent: ra.allCurrent ?? false,
+                agents: list
+            )
+        }
+
         return BackantSnapshot(
             generatedAt: Date(),
             cli: cli,
+            aiAgents: aiAgents,
             accounts: accounts,
             targets: targets,
             projects: projects,
@@ -745,6 +791,35 @@ final class BackantDataService {
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
         return (res.exitCode == 0, combined)
+    }
+
+    func syncGlobalAiAgents(force: Bool = false) -> (ok: Bool, message: String, output: String) {
+        guard let backant = resolveNodeTool("backant") else {
+            return (false, "Install Backant CLI first.", "backant binary not found in PATH.")
+        }
+        var args = ["skill", "sync", "--global", "--json"]
+        if force {
+            args.append("--force")
+        }
+        let res = runProcess(backant, args: args, timeoutSeconds: 20)
+        let combined = [res.stdout, res.stderr]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        if res.exitCode == 0 {
+            if let data = res.stdout.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let success = obj["success"] as? Bool,
+               success {
+                let agents = obj["agents"] as? [[String: Any]] ?? []
+                let connected = agents.filter { ($0["installed"] as? Bool) == true }.count
+                return (true, "Connected \(connected)/\(max(agents.count, 4)) AI coding agents", combined)
+            }
+            return (true, "AI coding agents synced", combined)
+        }
+        let errMsg = res.stderr.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+            ?? "Update Backant CLI to v0.5.0+ to enable global AI agent sync."
+        return (false, errMsg, combined)
     }
 
     func stopProcess(pid: Int) -> Bool {

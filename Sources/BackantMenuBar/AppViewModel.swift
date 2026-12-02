@@ -15,6 +15,8 @@ final class AppViewModel: ObservableObject {
     @Published var busyProjectPaths: Set<String> = []
     @Published var isUpgradingCli = false
     @Published var cliInstallLog: (ok: Bool, text: String)?
+    @Published var isSyncingAiAgents = false
+    @Published var aiAgentSyncLog: (ok: Bool, text: String)?
     @Published var isSwitchingAccountId: String?
     @Published var launchAtLogin: Bool
     @Published var dismissedAlertIds: Set<String> = []
@@ -51,6 +53,18 @@ final class AppViewModel: ObservableObject {
         return accounts.first(where: { $0.targetKind == .cloud && $0.isActive })
             ?? accounts.first(where: { $0.isActive })
             ?? accounts.first
+    }
+
+    var isOnboardingComplete: Bool {
+        guard let snap = snapshot else { return true }
+        let cliOk = snap.cli.isInstalled
+        let authOk = !snap.accounts.isEmpty
+        let aiOk = snap.aiAgents?.allCurrent == true
+        return cliOk && authOk && aiOk
+    }
+
+    var aiStarterPrompt: String {
+        "I have Backant CLI and its global AI skill installed. Initialize a Backant backend in this folder (`backant init`), define the models and flows, run `backant validate`, and show me the result."
     }
 
     func openLogin(target: TargetKind = .cloud) {
@@ -231,11 +245,39 @@ final class AppViewModel: ObservableObject {
         let svc = service
         Task.detached(priority: .userInitiated) {
             let res = svc.installOrUpgradeCli()
+            var syncSummary = ""
+            if res.ok {
+                let syncRes = svc.syncGlobalAiAgents(force: false)
+                if syncRes.ok {
+                    syncSummary = "\n\(syncRes.message)"
+                }
+            }
+            let combinedOutput = res.output + syncSummary
             await MainActor.run {
                 self.isUpgradingCli = false
-                self.cliInstallLog = (res.ok, res.output)
-                self.showToast(res.ok ? (isInstalled ? "CLI updated!" : "CLI installed!") : "CLI install failed")
+                self.cliInstallLog = (res.ok, combinedOutput)
+                self.showToast(
+                    res.ok
+                        ? (isInstalled ? "CLI updated & AI agents synced!" : "CLI installed & AI agents connected!")
+                        : "CLI install failed"
+                )
                 Task { await self.refresh(forceNpmCheck: true) }
+            }
+        }
+    }
+
+    func syncGlobalAiAgents(force: Bool = false) {
+        guard !isSyncingAiAgents else { return }
+        isSyncingAiAgents = true
+        showToast("Connecting AI coding agents…")
+        let svc = service
+        Task.detached(priority: .userInitiated) {
+            let res = svc.syncGlobalAiAgents(force: force)
+            await MainActor.run {
+                self.isSyncingAiAgents = false
+                self.aiAgentSyncLog = (res.ok, res.message)
+                self.showToast(res.message)
+                Task { await self.refresh(forceNpmCheck: false) }
             }
         }
     }
@@ -271,6 +313,8 @@ final class AppViewModel: ObservableObject {
         case .upgradeCli:
             selectedSection = .cliRuntime
             installOrUpgradeCli()
+        case .syncAiAgents:
+            syncGlobalAiAgents()
         case .login(let target):
             openLogin(target: target)
         case .openUrl(let url):

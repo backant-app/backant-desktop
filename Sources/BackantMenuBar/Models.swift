@@ -214,9 +214,28 @@ enum AlertSeverity: String {
 
 enum AlertAction {
     case upgradeCli
+    case syncAiAgents
     case login(TargetKind)
     case openUrl(String)
     case refresh
+}
+
+struct AiAgentSkillInfo: Identifiable {
+    let id: String
+    let name: String
+    let path: String
+    let installed: Bool
+    let version: String?
+    let upToDate: Bool
+    let modified: Bool
+}
+
+struct AiAgentsSummary {
+    let cliVersion: String
+    let installedCount: Int
+    let totalCount: Int
+    let allCurrent: Bool
+    let agents: [AiAgentSkillInfo]
 }
 
 struct AlertItem: Identifiable {
@@ -231,6 +250,7 @@ struct AlertItem: Identifiable {
 struct BackantSnapshot {
     let generatedAt: Date
     let cli: CliRuntimeInfo
+    let aiAgents: AiAgentsSummary?
     let accounts: [AccountOverview]
     let targets: [TargetOverview]
     let projects: [LocalProjectInfo]
