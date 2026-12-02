@@ -557,9 +557,10 @@ struct MainWindowView: View {
                     .disabled(isBusy)
 
                     Menu {
-                        Button("Copy Path") { vm.copyToClipboard(proj.path, label: "Path") }
-                        Button("Reveal in Finder") { vm.openInFinder(proj.path) }
+                        Button("Start Dev Mode (backant dev)") { vm.openDevModeInTerminal(proj.path) }
                         Button("Open in Terminal") { vm.openInTerminal(proj.path) }
+                        Button("Reveal in Finder") { vm.openInFinder(proj.path) }
+                        Button("Copy Path") { vm.copyToClipboard(proj.path, label: "Path") }
                         Divider()
                         Button("Remove from List", role: .destructive) { vm.removeProject(proj.path) }
                     } label: {

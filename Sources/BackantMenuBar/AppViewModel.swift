@@ -64,7 +64,7 @@ final class AppViewModel: ObservableObject {
     }
 
     var aiStarterPrompt: String {
-        "I have Backant CLI and its global AI skill installed. Initialize a Backant backend in this folder (`backant init`), define the models and flows, run `backant validate`, and show me the result."
+        "I have Backant CLI and its global AI skill installed. Initialize a SaaS backend here (`backant init my-saas --template saas --link`), inspect bestudio.config.json, add the models and routes I need, run `backant validate`, and deploy with `backant dev` or `backant push --env dev`."
     }
 
     func openLogin(target: TargetKind = .cloud) {
@@ -134,6 +134,15 @@ final class AppViewModel: ObservableObject {
     func openInTerminal(_ path: String) {
         let escaped = path.replacingOccurrences(of: "\"", with: "\\\"")
         let script = "tell application \"Terminal\" to do script \"cd \\\"\(escaped)\\\"\" & activate"
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", script]
+        try? proc.run()
+    }
+
+    func openDevModeInTerminal(_ path: String) {
+        let escaped = path.replacingOccurrences(of: "\"", with: "\\\"")
+        let script = "tell application \"Terminal\" to do script \"cd \\\"\(escaped)\\\" && backant dev\" & activate"
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         proc.arguments = ["-e", script]
