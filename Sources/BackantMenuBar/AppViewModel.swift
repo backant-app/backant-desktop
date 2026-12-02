@@ -1,0 +1,317 @@
+import AppKit
+import Foundation
+import UserNotifications
+
+@MainActor
+final class AppViewModel: ObservableObject {
+    @Published var snapshot: BackantSnapshot?
+    @Published var isRefreshing = false
+    @Published var selectedSection: SidebarSection = .overview
+    @Published var selectedProjectPath: String?
+    @Published var serverTargetFilter: TargetKind? = nil
+    @Published var searchQuery = ""
+    @Published var toastMessage: String?
+    @Published var actionOutputs: [String: (ok: Bool, title: String, text: String)] = [:]
+    @Published var busyProjectPaths: Set<String> = []
+    @Published var isUpgradingCli = false
+    @Published var cliInstallLog: (ok: Bool, text: String)?
+    @Published var isSwitchingAccountId: String?
+    @Published var launchAtLogin: Bool
+    @Published var dismissedAlertIds: Set<String> = []
+    @Published var showLoginSheet = false
+    @Published var loginSheetTarget: TargetKind = .cloud
+
+    let service = BackantDataService()
+    var onBadgeChanged: ((Int, Int) -> Void)?
+    var onOpenMainWindow: (() -> Void)?
+
+    private var timer: Timer?
+    private var notifiedAlertIds: Set<String> = []
+
+    init() {
+        self.launchAtLogin = service.isLaunchAtLoginEnabled
+        requestNotificationPermissionIfBundled()
+        startAutoRefresh()
+    }
+
+    var activeAlerts: [AlertItem] {
+        (snapshot?.alerts ?? []).filter { !dismissedAlertIds.contains($0.id) }
+    }
+
+    var badgeCount: Int {
+        activeAlerts.count
+    }
+
+    var runningPortCount: Int {
+        snapshot?.runningProcesses.count ?? 0
+    }
+
+    var primaryActiveAccount: AccountOverview? {
+        guard let accounts = snapshot?.accounts else { return nil }
+        return accounts.first(where: { $0.targetKind == .cloud && $0.isActive })
+            ?? accounts.first(where: { $0.isActive })
+            ?? accounts.first
+    }
+
+    func openLogin(target: TargetKind = .cloud) {
+        loginSheetTarget = target
+        showLoginSheet = true
+        onOpenMainWindow?()
+    }
+
+    func openMainWindow(section: SidebarSection? = nil, projectPath: String? = nil) {
+        if let section = section {
+            selectedSection = section
+        }
+        if let projectPath = projectPath {
+            selectedProjectPath = projectPath
+            selectedSection = .projects
+        }
+        onOpenMainWindow?()
+    }
+
+    func startAutoRefresh() {
+        Task { await refresh(forceNpmCheck: true) }
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.refresh(forceNpmCheck: false)
+            }
+        }
+    }
+
+    func refresh(forceNpmCheck: Bool = false) async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        let svc = service
+        let snap = await Task.detached(priority: .userInitiated) {
+            await svc.loadSnapshot(forceNpmCheck: forceNpmCheck)
+        }.value
+        self.snapshot = snap
+        self.isRefreshing = false
+        notifyBadgeUpdate()
+        deliverNewAlertNotifications(snap.alerts)
+    }
+
+    private func notifyBadgeUpdate() {
+        onBadgeChanged?(badgeCount, runningPortCount)
+    }
+
+    func dismissAlert(_ id: String) {
+        dismissedAlertIds.insert(id)
+        notifyBadgeUpdate()
+    }
+
+    func copyToClipboard(_ text: String, label: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        showToast("Copied \(label)")
+    }
+
+    func openUrl(_ urlString: String) {
+        guard let url = URL(string: urlString) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    func openInFinder(_ path: String) {
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path)
+    }
+
+    func openInTerminal(_ path: String) {
+        let escaped = path.replacingOccurrences(of: "\"", with: "\\\"")
+        let script = "tell application \"Terminal\" to do script \"cd \\\"\(escaped)\\\"\" & activate"
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", script]
+        try? proc.run()
+    }
+
+    // MARK: - Multi-Account Actions (delegated to CLI)
+
+    func switchAccount(_ account: AccountOverview) {
+        guard isSwitchingAccountId == nil else { return }
+        isSwitchingAccountId = account.id
+        let svc = service
+        Task.detached(priority: .userInitiated) {
+            let res = svc.switchAccount(id: account.id)
+            await MainActor.run {
+                self.isSwitchingAccountId = nil
+                self.showToast(res.message)
+                Task { await self.refresh(forceNpmCheck: false) }
+            }
+        }
+    }
+
+    func renameAccount(_ account: AccountOverview, to newLabel: String) {
+        let trimmed = newLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let svc = service
+        Task.detached(priority: .userInitiated) {
+            let res = svc.renameAccount(id: account.id, newLabel: trimmed)
+            await MainActor.run {
+                self.showToast(res.message)
+                Task { await self.refresh(forceNpmCheck: false) }
+            }
+        }
+    }
+
+    func logoutAccount(_ account: AccountOverview) {
+        let svc = service
+        Task.detached(priority: .userInitiated) {
+            let res = svc.logoutAccount(id: account.id)
+            await MainActor.run {
+                self.showToast(res.message)
+                Task { await self.refresh(forceNpmCheck: false) }
+            }
+        }
+    }
+
+    // MARK: - Project & CLI Actions
+
+    func validateProject(_ path: String) {
+        guard !busyProjectPaths.contains(path) else { return }
+        busyProjectPaths.insert(path)
+        let svc = service
+        Task.detached(priority: .userInitiated) {
+            let res = svc.validateProject(at: path)
+            await MainActor.run {
+                self.busyProjectPaths.remove(path)
+                self.actionOutputs[path] = (res.ok, "Validate", res.output)
+                self.showToast(res.ok ? "Validation passed" : "Validation failed")
+            }
+        }
+    }
+
+    func pushProject(_ path: String, target: TargetKind, env: String) {
+        guard !busyProjectPaths.contains(path) else { return }
+        busyProjectPaths.insert(path)
+        showToast("Pushing to \(target.label) (\(env))…")
+        let svc = service
+        Task.detached(priority: .userInitiated) {
+            let res = svc.pushProject(at: path, target: target, env: env)
+            await MainActor.run {
+                self.busyProjectPaths.remove(path)
+                self.actionOutputs[path] = (res.ok, "Push → \(target.shortLabel) (\(env))", res.output)
+                self.showToast(res.ok ? "Pushed to \(target.label)" : "Push failed")
+                Task { await self.refresh(forceNpmCheck: false) }
+            }
+        }
+    }
+
+    func removeProject(_ path: String) {
+        let svc = service
+        Task.detached(priority: .userInitiated) {
+            let ok = svc.removeProject(at: path)
+            await MainActor.run {
+                if ok {
+                    self.showToast("Removed from registry")
+                    Task { await self.refresh(forceNpmCheck: false) }
+                }
+            }
+        }
+    }
+
+    func stopProcess(_ proc: RunningProcessInfo) {
+        let svc = service
+        Task.detached(priority: .userInitiated) {
+            let ok = svc.stopProcess(pid: proc.pid)
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            await MainActor.run {
+                self.showToast(ok ? "Stopped port :\(proc.portText)" : "Could not stop process")
+                Task { await self.refresh(forceNpmCheck: false) }
+            }
+        }
+    }
+
+    func installOrUpgradeCli() {
+        guard !isUpgradingCli else { return }
+        isUpgradingCli = true
+        let isInstalled = snapshot?.cli.isInstalled ?? false
+        showToast(isInstalled ? "Updating backant-cli…" : "Installing backant-cli…")
+        let svc = service
+        Task.detached(priority: .userInitiated) {
+            let res = svc.installOrUpgradeCli()
+            await MainActor.run {
+                self.isUpgradingCli = false
+                self.cliInstallLog = (res.ok, res.output)
+                self.showToast(res.ok ? (isInstalled ? "CLI updated!" : "CLI installed!") : "CLI install failed")
+                Task { await self.refresh(forceNpmCheck: true) }
+            }
+        }
+    }
+
+    func scanFolderWithPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Scan Folder"
+        panel.message = "Choose a folder containing Backant projects (bestudio.config.json)"
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url {
+            let svc = service
+            Task.detached(priority: .userInitiated) {
+                let res = svc.scanAndRegisterFolder(url)
+                await MainActor.run {
+                    self.showToast(res.message)
+                    Task { await self.refresh(forceNpmCheck: false) }
+                }
+            }
+        }
+    }
+
+    func toggleLaunchAtLogin() {
+        launchAtLogin.toggle()
+        service.setLaunchAtLogin(launchAtLogin)
+        showToast(launchAtLogin ? "Launch at Login enabled" : "Launch at Login disabled")
+    }
+
+    func handleAlertAction(_ action: AlertAction) {
+        switch action {
+        case .upgradeCli:
+            selectedSection = .cliRuntime
+            installOrUpgradeCli()
+        case .login(let target):
+            openLogin(target: target)
+        case .openUrl(let url):
+            openUrl(url)
+        case .refresh:
+            Task { await refresh(forceNpmCheck: true) }
+        }
+    }
+
+    func showToast(_ message: String) {
+        toastMessage = message
+        Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if self.toastMessage == message {
+                self.toastMessage = nil
+            }
+        }
+    }
+
+    // MARK: - macOS Notification Center
+
+    private var isProperAppBundle: Bool {
+        Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app"
+    }
+
+    private func requestNotificationPermissionIfBundled() {
+        guard isProperAppBundle else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
+    }
+
+    private func deliverNewAlertNotifications(_ alerts: [AlertItem]) {
+        guard isProperAppBundle else { return }
+        for alert in alerts {
+            if notifiedAlertIds.contains(alert.id) { continue }
+            notifiedAlertIds.insert(alert.id)
+            let content = UNMutableNotificationContent()
+            content.title = alert.title
+            content.body = alert.subtitle
+            content.sound = .default
+            let request = UNNotificationRequest(identifier: alert.id, content: content, trigger: nil)
+            UNUserNotificationCenter.current().add(request)
+        }
+    }
+}
