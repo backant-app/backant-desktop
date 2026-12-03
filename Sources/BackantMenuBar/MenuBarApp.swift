@@ -133,6 +133,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         statusItemRow.image = makeStatusDot(color: statusColor)
         statusMenu.addItem(statusItemRow)
 
+        // Actionable alerts directly visible when the orange badge is shown (never a mystery number)
+        if !viewModel.activeAlerts.isEmpty {
+            statusMenu.addItem(.separator())
+            for alert in viewModel.activeAlerts.prefix(3) {
+                let alertItem = makeMenuItem(
+                    alert.title,
+                    symbol: alert.severity == .error ? "exclamationmark.circle.fill" : "exclamationmark.triangle.fill",
+                    action: #selector(menuHandleAlert(_:))
+                )
+                alertItem.image = makeStatusDot(color: alert.severity == .error ? .systemRed : .systemOrange)
+                alertItem.representedObject = alert.action
+                statusMenu.addItem(alertItem)
+            }
+        }
+
         statusMenu.addItem(.separator())
 
         // 2. Primary actions
@@ -161,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // 3. Running local dev servers (only if active)
         if let procs = snap?.runningProcesses, !procs.isEmpty {
             statusMenu.addItem(.separator())
-            let header = NSMenuItem(title: "Running Now", action: nil, keyEquivalent: "")
+            let header = NSMenuItem(title: "Running Now (\(String(procs.count)))", action: nil, keyEquivalent: "")
             header.isEnabled = false
             statusMenu.addItem(header)
 
@@ -305,7 +320,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    // MARK: - Properly Scaled Menu Bar Ant Icon + Badge
+    @objc private func menuHandleAlert(_ sender: NSMenuItem) {
+        if let action = sender.representedObject as? AlertAction {
+            viewModel.handleAlertAction(action)
+        } else {
+            showMainWindow()
+        }
+    }
+
+    // MARK: - Properly Scaled Menu Bar Ant Icon + Actionable Badge Only
 
     private func updateStatusButton(badgeCount: Int, runningPorts: Int) {
         guard let button = statusItem.button else { return }
@@ -318,17 +341,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 .foregroundColor: NSColor.systemOrange
             ]
             button.attributedTitle = NSAttributedString(string: " \(String(badgeCount))", attributes: attrs)
-            button.toolTip = "Backant — \(String(badgeCount)) alert(s)"
-        } else if runningPorts > 0 {
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
-                .foregroundColor: NSColor.labelColor
-            ]
-            button.attributedTitle = NSAttributedString(string: " \(String(runningPorts))", attributes: attrs)
-            button.toolTip = "Backant — \(String(runningPorts)) local server(s) running"
+            button.toolTip = "Backant — \(String(badgeCount)) alert(s) need attention"
         } else {
             button.title = ""
-            button.toolTip = "Backant"
+            button.toolTip = runningPorts > 0
+                ? "Backant — \(String(runningPorts)) local server(s) running"
+                : "Backant"
         }
     }
 

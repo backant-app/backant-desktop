@@ -177,8 +177,10 @@ struct MainWindowView: View {
                 if !cli.isInstalled { return ("!", true) }
                 if cli.updateAvailable { return ("NEW", true) }
             }
-            let ports = vm.snapshot?.runningProcesses.count ?? 0
-            return ports > 0 ? (String(ports), false) : nil
+            if let ai = vm.snapshot?.aiAgents, !ai.allCurrent {
+                return ("SYNC", true)
+            }
+            return nil
         case .accounts:
             let n = vm.snapshot?.accounts.count ?? 0
             return n > 0 ? (String(n), false) : nil
