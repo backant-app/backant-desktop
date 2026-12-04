@@ -256,6 +256,8 @@ final class BackantDataService {
             let version: String?
             let applicationAuth: RawAppAuth?
             let counts: RawCounts?
+            let activeTarget: String?
+            let activeEnv: String?
             let targets: [RawProjectLink]?
             let runningProcesses: [RawProcess]?
         }
@@ -618,6 +620,8 @@ final class BackantDataService {
                     jobs: p.counts?.jobs ?? 0,
                     services: p.counts?.services ?? 0
                 ),
+                activeTarget: p.activeTarget.map { TargetKind(fromRawTarget: $0) },
+                activeEnv: p.activeEnv ?? links.first?.env ?? "dev",
                 targets: links,
                 runningProcesses: (p.runningProcesses ?? []).map(mapProc)
             )
@@ -845,6 +849,12 @@ final class BackantDataService {
     func removeProject(at path: String) -> Bool {
         guard let backant = resolveNodeTool("backant") else { return false }
         let res = runProcess(backant, args: ["projects", "remove", path, "--json"], timeoutSeconds: 10)
+        return res.exitCode == 0
+    }
+
+    func setActiveProjectTarget(at path: String, target: String, env: String) -> Bool {
+        guard let backant = resolveNodeTool("backant") else { return false }
+        let res = runProcess(backant, args: ["use", target, "--env", env, "--path", path, "--json"], timeoutSeconds: 10)
         return res.exitCode == 0
     }
 

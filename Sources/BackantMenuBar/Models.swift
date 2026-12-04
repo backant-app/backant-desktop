@@ -192,8 +192,36 @@ struct LocalProjectInfo: Identifiable {
     let authEnabled: Bool
     let authTemplate: String?
     let counts: ProjectCounts
+    let activeTarget: TargetKind?
+    let activeEnv: String
     let targets: [ProjectTargetLinkInfo]
     let runningProcesses: [RunningProcessInfo]
+
+    var effectiveActiveTarget: TargetKind? {
+        activeTarget ?? targets.first?.targetKind
+    }
+
+    var activeTargetLink: ProjectTargetLinkInfo? {
+        guard let target = effectiveActiveTarget else { return primaryHostedLink }
+        return targets.first(where: { $0.targetKind == target }) ?? primaryHostedLink
+    }
+
+    var activeBadgeText: String {
+        guard let target = effectiveActiveTarget else { return "Unlinked" }
+        switch target {
+        case .cloud:
+            return "Cloud (\(activeEnv))"
+        case .staging:
+            return "Staging (\(activeEnv))"
+        case .local:
+            if let proc = runningProcesses.first {
+                return "Local (:\(proc.port))"
+            }
+            return "Local (Stopped)"
+        case .custom:
+            return "Custom (\(activeEnv))"
+        }
+    }
 
     /// Prefer hosted target (Cloud > Staging) when opening primary Studio link.
     var primaryHostedLink: ProjectTargetLinkInfo? {

@@ -90,6 +90,7 @@ final class AppViewModel: ObservableObject {
         loginSheetTarget = target
         showLoginSheet = true
         onOpenMainWindow?()
+        Task { await refresh(forceNpmCheck: false) }
     }
 
     func openMainWindow(section: SidebarSection? = nil, projectPath: String? = nil) {
@@ -101,6 +102,7 @@ final class AppViewModel: ObservableObject {
             selectedSection = .projects
         }
         onOpenMainWindow?()
+        Task { await refresh(forceNpmCheck: false) }
     }
 
     func startAutoRefresh() {
@@ -270,6 +272,28 @@ final class AppViewModel: ObservableObject {
                 if ok {
                     self.showToast("Removed from registry")
                     Task { await self.refresh(forceNpmCheck: false) }
+                }
+            }
+        }
+    }
+
+    func setActiveTarget(projectPath: String, target: TargetKind, env: String) {
+        let targetArg: String
+        switch target {
+        case .cloud: targetArg = "cloud"
+        case .staging: targetArg = "staging"
+        case .local: targetArg = "local"
+        case .custom: targetArg = "cloud"
+        }
+        let svc = service
+        Task.detached(priority: .userInitiated) {
+            let ok = svc.setActiveProjectTarget(at: projectPath, target: targetArg, env: env)
+            await MainActor.run {
+                if ok {
+                    self.showToast("Active target: \(target.label) (\(env))")
+                    Task { await self.refresh(forceNpmCheck: false) }
+                } else {
+                    self.showToast("Could not update active target")
                 }
             }
         }

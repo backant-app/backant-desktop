@@ -5,6 +5,7 @@ import SwiftUI
 struct MainWindowView: View {
     @ObservedObject var vm: AppViewModel
     @State private var confirmProdPushProject: LocalProjectInfo?
+    @State private var expandedProjectPath: String?
     @State private var renamingAccount: AccountOverview?
     @State private var renameDraft = ""
 
@@ -503,170 +504,206 @@ struct MainWindowView: View {
         }
     }
 
+    private func activeBadgeColor(_ proj: LocalProjectInfo) -> Color {
+        guard let target = proj.effectiveActiveTarget else { return .secondary }
+        switch target {
+        case .cloud: return .indigo
+        case .staging: return .orange
+        case .local: return proj.runningProcesses.isEmpty ? .secondary : .green
+        case .custom: return .purple
+        }
+    }
+
     private func projectCard(_ proj: LocalProjectInfo) -> some View {
         let isHighlighted = vm.selectedProjectPath == proj.path
+        let isExpanded = expandedProjectPath == proj.path
         let isBusy = vm.busyProjectPaths.contains(proj.path)
 
-        return VStack(alignment: .leading, spacing: 11) {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(proj.name)
-                            .font(.system(size: 15, weight: .bold))
-                        if proj.authEnabled {
-                            PillBadge(text: "auth: \(proj.authTemplate ?? "on")", color: .green)
-                        }
-                        ForEach(proj.runningProcesses) { proc in
-                            Button {
-                                vm.openUrl(proc.localhostUrl)
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Circle().fill(Color.green).frame(width: 6, height: 6)
-                                    Text(":\(proc.portText) \(proc.label) ↗")
-                                }
-                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                .foregroundColor(.blue)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2.5)
-                                .background(Color.blue.opacity(0.12))
-                                .clipShape(Capsule())
+        return VStack(alignment: .leading, spacing: 0) {
+            // Collapsed single-line header (always visible, zero clutter)
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(proj.name)
+                        .font(.system(size: 14, weight: .semibold))
+                    if let proc = proj.runningProcesses.first {
+                        Button {
+                            vm.openUrl(proc.localhostUrl)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Circle().fill(Color.green).frame(width: 6, height: 6)
+                                Text(":\(proc.portText)")
                             }
-                            .buttonStyle(.plain)
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .foregroundColor(.green)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.green.opacity(0.12))
+                            .clipShape(Capsule())
                         }
+                        .buttonStyle(.plain)
                     }
-
-                    Text(proj.path)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
                 }
 
                 Spacer()
 
-                HStack(spacing: 6) {
-                    Button("Validate") {
-                        vm.validateProject(proj.path)
+                PillBadge(text: proj.activeBadgeText, color: activeBadgeColor(proj))
+
+                if let activeStudio = proj.activeTargetLink?.studioUrl {
+                    Button("Studio ↗") {
+                        vm.openUrl(activeStudio)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .disabled(isBusy)
-
-                    Menu("Push") {
-                        Button("Push to Staging (dev)") {
-                            vm.pushProject(proj.path, target: .staging, env: "dev")
-                        }
-                        Button("Push to Cloud (dev)") {
-                            vm.pushProject(proj.path, target: .cloud, env: "dev")
-                        }
-                        Divider()
-                        Button("Push to Cloud (prod)…") {
-                            confirmProdPushProject = proj
-                        }
-                    }
-                    .menuStyle(.borderedButton)
-                    .controlSize(.small)
-                    .disabled(isBusy)
-
-                    Menu {
-                        Button("Start Dev Mode (backant dev)") { vm.openDevModeInTerminal(proj.path) }
-                        Button("Open in Terminal") { vm.openInTerminal(proj.path) }
-                        Button("Reveal in Finder") { vm.openInFinder(proj.path) }
-                        Button("Copy Path") { vm.copyToClipboard(proj.path, label: "Path") }
-                        Divider()
-                        Button("Remove from List", role: .destructive) { vm.removeProject(proj.path) }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                    .menuStyle(.borderedButton)
-                    .controlSize(.small)
                 }
-            }
 
-            HStack(spacing: 8) {
-                countChip("\(String(proj.counts.routes)) routes")
-                countChip("\(String(proj.counts.models)) models")
-                countChip("\(String(proj.counts.flows)) flows")
-                countChip("\(String(proj.counts.jobs)) jobs")
-                countChip("\(String(proj.counts.services)) services")
-            }
-
-            Divider()
-
-            if proj.targets.isEmpty {
-                HStack {
-                    Text("Not linked to Cloud or Staging yet. Use the Push menu above to deploy.")
-                        .font(.system(size: 11.5))
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        expandedProjectPath = isExpanded ? nil : proj.path
+                    }
+                } label: {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.secondary)
-                    Spacer()
+                        .frame(width: 22, height: 22)
                 }
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(proj.targets) { link in
-                        HStack(spacing: 10) {
-                            PillBadge(text: link.targetKind.shortLabel, color: targetColor(link.targetKind))
+                .buttonStyle(.plain)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    expandedProjectPath = isExpanded ? nil : proj.path
+                }
+            }
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    if let label = link.accountLabel {
-                                        PillBadge(text: label, color: link.pinnedAccountMissing ? .red : .indigo)
-                                    }
-                                    Text(link.email ?? (link.userId.map { "user \($0.prefix(8))…" } ?? link.targetLabel))
-                                        .font(.system(size: 12, weight: .semibold))
-                                    Text("env: \(link.env)")
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .foregroundColor(.secondary)
-                                    if link.pinnedAccountMissing {
-                                        PillBadge(text: "ACCOUNT SIGNED OUT", color: .red)
-                                    }
-                                }
-                                if let sid = link.serverId {
-                                    Text(sid)
-                                        .font(.system(size: 10.5, design: .monospaced))
-                                        .foregroundColor(.secondary)
-                                }
+            // Expanded detail panel (only 1 project open at a time)
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider().padding(.top, 10)
+
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(proj.path)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button("Validate") {
+                            vm.validateProject(proj.path)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(isBusy)
+
+                        Menu("Push") {
+                            Button("Push to Staging (dev)") {
+                                vm.pushProject(proj.path, target: .staging, env: "dev")
                             }
-
-                            Spacer()
-
-                            if let sid = link.serverId {
-                                Button {
-                                    vm.copyToClipboard(sid, label: "Server ID")
-                                } label: {
-                                    Label("Copy ID", systemImage: "doc.on.doc")
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                            Button("Push to Cloud (dev)") {
+                                vm.pushProject(proj.path, target: .cloud, env: "dev")
                             }
-
-                            if let details = link.detailsUrl {
-                                Button("Dashboard ↗") {
-                                    vm.openUrl(details)
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                            }
-
-                            if let studio = link.studioUrl {
-                                if link.targetKind == .cloud || link.targetKind == .staging {
-                                    Button("\(link.targetKind.studioButtonLabel) ↗") {
-                                        vm.openUrl(studio)
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(link.targetKind == .cloud ? .indigo : .orange)
-                                    .controlSize(.small)
-                                } else {
-                                    Button("Local Studio (:3188) ↗") {
-                                        vm.openUrl(studio)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                                }
+                            Divider()
+                            Button("Push to Cloud (prod)…") {
+                                confirmProdPushProject = proj
                             }
                         }
-                        .padding(9)
-                        .background(link.pinnedAccountMissing ? Color.red.opacity(0.08) : Color.primary.opacity(0.035))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .menuStyle(.borderedButton)
+                        .controlSize(.small)
+                        .disabled(isBusy)
+
+                        Menu {
+                            Button("Start Dev Mode (backant dev)") { vm.openDevModeInTerminal(proj.path) }
+                            Button("Open in Terminal") { vm.openInTerminal(proj.path) }
+                            Button("Reveal in Finder") { vm.openInFinder(proj.path) }
+                            Button("Copy Path") { vm.copyToClipboard(proj.path, label: "Path") }
+                            Divider()
+                            Button("Remove from List", role: .destructive) { vm.removeProject(proj.path) }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                        }
+                        .menuStyle(.borderedButton)
+                        .controlSize(.small)
+                    }
+
+                    HStack(spacing: 8) {
+                        if proj.authEnabled {
+                            PillBadge(text: "auth: \(proj.authTemplate ?? "on")", color: .green)
+                        }
+                        countChip("\(String(proj.counts.routes)) routes")
+                        countChip("\(String(proj.counts.models)) models")
+                        countChip("\(String(proj.counts.flows)) flows")
+                        countChip("\(String(proj.counts.jobs)) jobs")
+                        countChip("\(String(proj.counts.services)) services")
+                    }
+
+                    if proj.targets.isEmpty {
+                        Text("Not linked to Cloud or Staging yet. Use the Push menu above to deploy.")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.secondary)
+                    } else {
+                        VStack(spacing: 7) {
+                            ForEach(proj.targets) { link in
+                                let isActive = proj.effectiveActiveTarget == link.targetKind
+                                HStack(spacing: 10) {
+                                    PillBadge(text: link.targetKind.shortLabel, color: targetColor(link.targetKind))
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(link.email ?? link.targetLabel)
+                                                .font(.system(size: 12, weight: .semibold))
+                                            Text("env: \(link.env)")
+                                                .font(.system(size: 10, design: .monospaced))
+                                                .foregroundColor(.secondary)
+                                            if isActive {
+                                                PillBadge(text: "ACTIVE", color: .green)
+                                            }
+                                            if link.pinnedAccountMissing {
+                                                PillBadge(text: "ACCOUNT SIGNED OUT", color: .red)
+                                            }
+                                        }
+                                        if let sid = link.serverId {
+                                            Text(sid)
+                                                .font(.system(size: 10.5, design: .monospaced))
+                                                .foregroundColor(.secondary)
+                                        }
+                                    }
+
+                                    Spacer()
+
+                                    if !isActive {
+                                        Button("Set Active") {
+                                            vm.setActiveTarget(projectPath: proj.path, target: link.targetKind, env: link.env)
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                    }
+
+                                    if let sid = link.serverId {
+                                        Button {
+                                            vm.copyToClipboard(sid, label: "Server ID")
+                                        } label: {
+                                            Label("Copy ID", systemImage: "doc.on.doc")
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                    }
+
+                                    if let details = link.detailsUrl {
+                                        Button("Dashboard ↗") {
+                                            vm.openUrl(details)
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                    }
+                                }
+                                .padding(9)
+                                .background(
+                                    isActive
+                                        ? Color.green.opacity(0.06)
+                                        : (link.pinnedAccountMissing ? Color.red.opacity(0.08) : Color.primary.opacity(0.035))
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
                     }
                 }
             }
