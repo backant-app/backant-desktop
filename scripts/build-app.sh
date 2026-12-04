@@ -25,10 +25,16 @@ fi
 
 echo "📦 Packaging ${APP_BUNDLE}..."
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE/Contents/Frameworks"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 chmod +x "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_BUNDLE/Contents/MacOS/${APP_NAME}" 2>/dev/null || true
+
+SPARKLE_FW="$ROOT_DIR/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
+if [ -d "$SPARKLE_FW" ]; then
+  ditto "$SPARKLE_FW" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+fi
 
 # Bundle official HIG-scaled Backant ant icons for Menu Bar + Dock + UI
 cp "$ROOT_DIR/Resources/backant-menubar-ant.png" "$APP_BUNDLE/Contents/Resources/backant-menubar-ant.png"
@@ -76,10 +82,19 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>SUFeedURL</key>
+  <string>https://github.com/frknrhn/backant-desktop/releases/latest/download/appcast.xml</string>
+  <key>SUPublicEDKey</key>
+  <string>atWq5gTYuJp3a6jad7halE7SpQAF4jCwtT/lisF8jbk=</string>
+  <key>SUEnableAutomaticChecks</key>
+  <true/>
 </dict>
 </plist>
 EOF
 
+if [ -d "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework" ]; then
+  codesign --force --deep --sign - "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework" >/dev/null 2>&1 || true
+fi
 codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
 echo "✔ Built: $APP_BUNDLE"
 

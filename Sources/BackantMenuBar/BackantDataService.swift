@@ -501,9 +501,9 @@ final class BackantDataService {
                     id: "desktop-app-update-\(latest)",
                     severity: .update,
                     title: "Backant.app v\(latest) available",
-                    subtitle: "Installed: v\(currentVersion). Download the latest macOS DMG from GitHub Releases.",
-                    actionTitle: "Download DMG",
-                    action: .openUrl(payload.html_url)
+                    subtitle: "Installed: v\(currentVersion). Install in-app and restart automatically.",
+                    actionTitle: "Update & Restart",
+                    action: .checkForAppUpdates
                 )
                 : nil
 

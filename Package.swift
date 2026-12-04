@@ -9,9 +9,15 @@ let package = Package(
     products: [
         .executable(name: "BackantMenuBar", targets: ["BackantMenuBar"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0")
+    ],
     targets: [
         .executableTarget(
             name: "BackantMenuBar",
+            dependencies: [
+                .product(name: "Sparkle", package: "Sparkle")
+            ],
             path: "Sources/BackantMenuBar",
             swiftSettings: [
                 .swiftLanguageMode(.v5)

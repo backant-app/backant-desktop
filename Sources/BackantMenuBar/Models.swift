@@ -215,6 +215,7 @@ enum AlertSeverity: String {
 enum AlertAction {
     case upgradeCli
     case syncAiAgents
+    case checkForAppUpdates
     case login(TargetKind)
     case openUrl(String)
     case refresh

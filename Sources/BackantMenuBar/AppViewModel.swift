@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import UserNotifications
+import Sparkle
 
 @MainActor
 final class AppViewModel: ObservableObject {
@@ -33,17 +34,29 @@ final class AppViewModel: ObservableObject {
     private var notifiedAlertIds: Set<String> = []
     private var autoAttemptedCliVersions: Set<String> = []
     private var autoAttemptedSkillSyncVersions: Set<String> = []
+    private var updaterController: SPUStandardUpdaterController?
     private static let autoUpdateKey = "backant.autoUpdateCliAndSkills"
 
     init() {
         self.launchAtLogin = service.isLaunchAtLoginEnabled
         self.autoUpdateCliAndSkills = (UserDefaults.standard.object(forKey: Self.autoUpdateKey) as? Bool) ?? true
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            self.updaterController = SPUStandardUpdaterController(
+                startingUpdater: true,
+                updaterDelegate: nil,
+                userDriverDelegate: nil
+            )
+        }
         requestNotificationPermissionIfBundled()
         startAutoRefresh()
     }
 
     var activeAlerts: [AlertItem] {
-        (snapshot?.alerts ?? []).filter { !dismissedAlertIds.contains($0.id) }
+        (snapshot?.alerts ?? []).filter { alert in
+            if dismissedAlertIds.contains(alert.id) { return false }
+            if autoUpdateCliAndSkills, case .upgradeCli = alert.action { return false }
+            return true
+        }
     }
 
     var badgeCount: Int {
@@ -361,12 +374,22 @@ final class AppViewModel: ObservableObject {
             installOrUpgradeCli()
         case .syncAiAgents:
             syncGlobalAiAgents()
+        case .checkForAppUpdates:
+            checkForAppUpdates()
         case .login(let target):
             openLogin(target: target)
         case .openUrl(let url):
             openUrl(url)
         case .refresh:
             Task { await refresh(forceNpmCheck: true) }
+        }
+    }
+
+    func checkForAppUpdates() {
+        if let updaterController {
+            updaterController.checkForUpdates(nil)
+        } else {
+            showToast("In-app updates require the bundled Backant.app")
         }
     }
 
