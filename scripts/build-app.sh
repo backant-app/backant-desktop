@@ -83,7 +83,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>SUFeedURL</key>
-  <string>https://github.com/frknrhn/backant-desktop/releases/latest/download/appcast.xml</string>
+  <string>https://github.com/backant-app/backant-desktop/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key>
   <string>atWq5gTYuJp3a6jad7halE7SpQAF4jCwtT/lisF8jbk=</string>
   <key>SUEnableAutomaticChecks</key>

@@ -477,7 +477,7 @@ final class BackantDataService {
             return cached.alert
         }
 
-        guard let url = URL(string: "https://api.github.com/repos/frknrhn/backant-desktop/releases/latest") else {
+        guard let url = URL(string: "https://api.github.com/repos/backant-app/backant-desktop/releases/latest") else {
             return nil
         }
         var request = URLRequest(url: url, timeoutInterval: 3.0)

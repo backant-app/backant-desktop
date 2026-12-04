@@ -2,7 +2,7 @@
 
 Native SwiftUI control center and menu bar companion for **Backant**.
 
-Backant Desktop is a thin native UI layer powered by the shared **[backant-cli](https://github.com/frknrhn/backant-cli)** engine (`backant overview --json`) — so Backant Desktop, terminal users, Cursor, and Claude Code always share the exact same authentication, macOS Keychain credentials, project links, and deployment behavior.
+Backant Desktop is a thin native UI layer powered by the shared **[backant-cli](https://github.com/backant-app/backant-cli)** engine (`backant overview --json`) — so Backant Desktop, terminal users, Cursor, and Claude Code always share the exact same authentication, macOS Keychain credentials, project links, and deployment behavior.
 
 ## Features
 
@@ -15,7 +15,7 @@ Backant Desktop is a thin native UI layer powered by the shared **[backant-cli](
 
 ## Install
 
-1. Download the latest `.dmg` from [GitHub Releases](https://github.com/frknrhn/backant-desktop/releases).
+1. Download the latest `.dmg` from [GitHub Releases](https://github.com/backant-app/backant-desktop/releases).
 2. Open the `.dmg` and drag **Backant** into **Applications**.
 3. *(Preview builds without Apple Developer notarization)* If macOS Gatekeeper warns on first launch, run:
    ```bash
