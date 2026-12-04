@@ -70,7 +70,7 @@ final class AppViewModel: ObservableObject {
     }
 
     var aiStarterPrompt: String {
-        "I have Backant CLI and its global AI skill installed. Initialize a SaaS backend here (`backant init my-saas --template saas --link`), inspect bestudio.config.json, add the models and routes I need, run `backant validate`, and deploy with `backant dev` or `backant push --env dev`."
+        "I have Backant CLI and its global AI skill installed. Initialize a SaaS backend here (`backant init my-saas --template saas --link`), inspect backant.config.json, add the models and routes I need, run `backant validate`, and deploy with `backant dev` or `backant push --env dev`."
     }
 
     func openLogin(target: TargetKind = .cloud) {
@@ -325,7 +325,7 @@ final class AppViewModel: ObservableObject {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.prompt = "Scan Folder"
-        panel.message = "Choose a folder containing Backant projects (bestudio.config.json)"
+        panel.message = "Choose a folder containing Backant projects (backant.config.json / bestudio.config.json)"
         NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK, let url = panel.url {
             let svc = service
