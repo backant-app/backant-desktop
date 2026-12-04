@@ -10,6 +10,9 @@ final class BackantDataService {
 
     private let fm = FileManager.default
     private let homeDir: URL
+    private let desktopReleaseLock = NSLock()
+    private var desktopReleaseCheckedAt: Date?
+    private var cachedDesktopReleaseAlert: AlertItem?
 
     init() {
         self.homeDir = fm.homeDirectoryForCurrentUser
@@ -394,7 +397,8 @@ final class BackantDataService {
 
         do {
             let raw = try JSONDecoder().decode(RawOverviewPayload.self, from: data)
-            return mapSnapshot(raw, fallbackBinaryPath: backantBin)
+            let desktopAlert = await fetchDesktopUpdateAlert(force: forceNpmCheck)
+            return mapSnapshot(raw, fallbackBinaryPath: backantBin, desktopAlert: desktopAlert)
         } catch {
             let msg = "Failed to decode CLI overview JSON: \(error.localizedDescription)"
             let cli = CliRuntimeInfo(
@@ -423,7 +427,94 @@ final class BackantDataService {
         }
     }
 
-    private func mapSnapshot(_ raw: RawOverviewPayload, fallbackBinaryPath: String) -> BackantSnapshot {
+    private func isSemverNewer(_ candidate: String, than current: String) -> Bool {
+        let parse: (String) -> [Int] = { raw in
+            let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "^v", with: "", options: .regularExpression)
+                .split(separator: "-", maxSplits: 1)
+                .first
+                .map(String.init) ?? ""
+            let parts = cleaned.split(separator: ".").compactMap { Int($0) }
+            return [
+                parts.count > 0 ? parts[0] : 0,
+                parts.count > 1 ? parts[1] : 0,
+                parts.count > 2 ? parts[2] : 0,
+            ]
+        }
+        let a = parse(candidate)
+        let b = parse(current)
+        for i in 0..<3 {
+            if a[i] != b[i] { return a[i] > b[i] }
+        }
+        return false
+    }
+
+    private func readCachedDesktopAlert(force: Bool) -> (hit: Bool, alert: AlertItem?) {
+        desktopReleaseLock.lock()
+        defer { desktopReleaseLock.unlock() }
+        if !force, let checkedAt = desktopReleaseCheckedAt,
+           Date().timeIntervalSince(checkedAt) < 6 * 3600 {
+            return (true, cachedDesktopReleaseAlert)
+        }
+        return (false, nil)
+    }
+
+    private func writeCachedDesktopAlert(_ alert: AlertItem?) {
+        desktopReleaseLock.lock()
+        defer { desktopReleaseLock.unlock() }
+        desktopReleaseCheckedAt = Date()
+        cachedDesktopReleaseAlert = alert
+    }
+
+    private func fetchDesktopUpdateAlert(force: Bool) async -> AlertItem? {
+        guard let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+              !currentVersion.isEmpty else {
+            return nil
+        }
+
+        let cached = readCachedDesktopAlert(force: force)
+        if cached.hit {
+            return cached.alert
+        }
+
+        guard let url = URL(string: "https://api.github.com/repos/frknrhn/backant-desktop/releases/latest") else {
+            return nil
+        }
+        var request = URLRequest(url: url, timeoutInterval: 3.0)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return nil
+            }
+            struct ReleasePayload: Decodable {
+                let tag_name: String
+                let html_url: String
+            }
+            let payload = try JSONDecoder().decode(ReleasePayload.self, from: data)
+            let latest = payload.tag_name.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "^v", with: "", options: .regularExpression)
+
+            let alert: AlertItem? = isSemverNewer(latest, than: currentVersion)
+                ? AlertItem(
+                    id: "desktop-app-update-\(latest)",
+                    severity: .update,
+                    title: "Backant.app v\(latest) available",
+                    subtitle: "Installed: v\(currentVersion). Download the latest macOS DMG from GitHub Releases.",
+                    actionTitle: "Download DMG",
+                    action: .openUrl(payload.html_url)
+                )
+                : nil
+
+            writeCachedDesktopAlert(alert)
+            return alert
+        } catch {
+            return nil
+        }
+    }
+
+    private func mapSnapshot(_ raw: RawOverviewPayload, fallbackBinaryPath: String, desktopAlert: AlertItem? = nil) -> BackantSnapshot {
         let cli = CliRuntimeInfo(
             isInstalled: true,
             installedVersion: raw.cli?.installedVersion,
@@ -553,7 +644,7 @@ final class BackantDataService {
 
         let procs = (raw.runningProcesses ?? []).map(mapProc)
 
-        let alerts: [AlertItem] = (raw.alerts ?? []).map { a in
+        var alerts: [AlertItem] = (raw.alerts ?? []).map { a in
             let action: AlertAction?
             switch a.actionType {
             case "upgradeCli":
@@ -577,6 +668,9 @@ final class BackantDataService {
                 actionTitle: a.actionTitle,
                 action: action
             )
+        }
+        if let desktopAlert = desktopAlert {
+            alerts.insert(desktopAlert, at: 0)
         }
 
         let aiAgents: AiAgentsSummary? = raw.aiAgents.map { ra in

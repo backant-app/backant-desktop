@@ -157,6 +157,16 @@ struct MainWindowView: View {
                     .font(.system(size: 11))
                     Spacer()
                 }
+
+                HStack {
+                    Toggle("Auto-update CLI & AI", isOn: Binding(
+                        get: { vm.autoUpdateCliAndSkills },
+                        set: { _ in vm.toggleAutoUpdateCliAndSkills() }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11))
+                    Spacer()
+                }
             }
             .padding(12)
         }

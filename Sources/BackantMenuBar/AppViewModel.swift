@@ -19,6 +19,7 @@ final class AppViewModel: ObservableObject {
     @Published var aiAgentSyncLog: (ok: Bool, text: String)?
     @Published var isSwitchingAccountId: String?
     @Published var launchAtLogin: Bool
+    @Published var autoUpdateCliAndSkills: Bool
     @Published var dismissedAlertIds: Set<String> = []
     @Published var showLoginSheet = false
     @Published var loginSheetTarget: TargetKind = .cloud
@@ -28,10 +29,15 @@ final class AppViewModel: ObservableObject {
     var onOpenMainWindow: (() -> Void)?
 
     private var timer: Timer?
+    private var refreshTickCount = 0
     private var notifiedAlertIds: Set<String> = []
+    private var autoAttemptedCliVersions: Set<String> = []
+    private var autoAttemptedSkillSyncVersions: Set<String> = []
+    private static let autoUpdateKey = "backant.autoUpdateCliAndSkills"
 
     init() {
         self.launchAtLogin = service.isLaunchAtLoginEnabled
+        self.autoUpdateCliAndSkills = (UserDefaults.standard.object(forKey: Self.autoUpdateKey) as? Bool) ?? true
         requestNotificationPermissionIfBundled()
         startAutoRefresh()
     }
@@ -89,7 +95,10 @@ final class AppViewModel: ObservableObject {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                await self?.refresh(forceNpmCheck: false)
+                guard let self = self else { return }
+                self.refreshTickCount += 1
+                let forceCheck = (self.refreshTickCount % 40 == 0) // ~30 min live npm + DMG check
+                await self.refresh(forceNpmCheck: forceCheck)
             }
         }
     }
@@ -105,6 +114,25 @@ final class AppViewModel: ObservableObject {
         self.isRefreshing = false
         notifyBadgeUpdate()
         deliverNewAlertNotifications(snap.alerts)
+        maybeAutoUpdateCliAndSkills(from: snap)
+    }
+
+    private func maybeAutoUpdateCliAndSkills(from snap: BackantSnapshot) {
+        guard autoUpdateCliAndSkills, !isUpgradingCli, !isSyncingAiAgents else { return }
+
+        if snap.cli.isInstalled, snap.cli.updateAvailable, let latest = snap.cli.latestVersion {
+            guard !autoAttemptedCliVersions.contains(latest) else { return }
+            autoAttemptedCliVersions.insert(latest)
+            installOrUpgradeCli()
+            return
+        }
+
+        if snap.cli.isInstalled, snap.aiAgents?.allCurrent == false {
+            let key = snap.cli.installedVersion ?? "unknown"
+            guard !autoAttemptedSkillSyncVersions.contains(key) else { return }
+            autoAttemptedSkillSyncVersions.insert(key)
+            syncGlobalAiAgents(force: false)
+        }
     }
 
     private func notifyBadgeUpdate() {
@@ -315,6 +343,15 @@ final class AppViewModel: ObservableObject {
         launchAtLogin.toggle()
         service.setLaunchAtLogin(launchAtLogin)
         showToast(launchAtLogin ? "Launch at Login enabled" : "Launch at Login disabled")
+    }
+
+    func toggleAutoUpdateCliAndSkills() {
+        autoUpdateCliAndSkills.toggle()
+        UserDefaults.standard.set(autoUpdateCliAndSkills, forKey: Self.autoUpdateKey)
+        showToast(autoUpdateCliAndSkills ? "Auto-update CLI & AI enabled" : "Auto-update CLI & AI disabled")
+        if autoUpdateCliAndSkills, let snap = snapshot {
+            maybeAutoUpdateCliAndSkills(from: snap)
+        }
     }
 
     func handleAlertAction(_ action: AlertAction) {
