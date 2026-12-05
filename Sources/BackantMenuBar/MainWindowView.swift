@@ -175,15 +175,14 @@ struct MainWindowView: View {
 
     private func sidebarBadge(for section: SidebarSection) -> (text: String, isAlert: Bool)? {
         switch section {
-        case .overview:
-            return vm.badgeCount > 0 ? (String(vm.badgeCount), true) : nil
         case .projects:
+            if vm.badgeCount > 0 { return (String(vm.badgeCount), true) }
             let n = vm.snapshot?.projects.count ?? 0
             return n > 0 ? (String(n), false) : nil
-        case .servers:
-            let n = vm.snapshot?.remoteServers.count ?? 0
+        case .accounts:
+            let n = vm.snapshot?.accounts.count ?? 0
             return n > 0 ? (String(n), false) : nil
-        case .cliRuntime:
+        case .settings:
             if let cli = vm.snapshot?.cli {
                 if !cli.isInstalled { return ("!", true) }
                 if cli.updateAvailable { return ("NEW", true) }
@@ -192,9 +191,6 @@ struct MainWindowView: View {
                 return ("SYNC", true)
             }
             return nil
-        case .accounts:
-            let n = vm.snapshot?.accounts.count ?? 0
-            return n > 0 ? (String(n), false) : nil
         }
     }
 
@@ -226,16 +222,12 @@ struct MainWindowView: View {
                     }
 
                     switch vm.selectedSection {
-                    case .overview:
-                        overviewView
                     case .projects:
                         projectsView
-                    case .servers:
-                        remoteServersView
-                    case .cliRuntime:
-                        cliRuntimeView
                     case .accounts:
                         accountsView
+                    case .settings:
+                        cliRuntimeView
                     }
                 }
                 .padding(22)
@@ -257,7 +249,7 @@ struct MainWindowView: View {
 
             Spacer()
 
-            if vm.selectedSection == .projects || vm.selectedSection == .servers {
+            if vm.selectedSection == .projects {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11.5))
@@ -308,40 +300,7 @@ struct MainWindowView: View {
             }
 
             if !vm.activeAlerts.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Notifications & Updates")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.secondary)
-                    ForEach(vm.activeAlerts) { alert in
-                        HStack(spacing: 10) {
-                            Image(systemName: severityIcon(alert.severity))
-                                .foregroundColor(severityColor(alert.severity))
-                                .font(.system(size: 15))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(alert.title).font(.system(size: 13, weight: .semibold))
-                                Text(alert.subtitle).font(.system(size: 11.5)).foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            if let title = alert.actionTitle, let action = alert.action {
-                                Button(title) { vm.handleAlertAction(action) }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(severityColor(alert.severity))
-                                    .controlSize(.small)
-                            }
-                            Button {
-                                vm.dismissAlert(alert.id)
-                            } label: {
-                                Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundColor(.secondary)
-                        }
-                        .padding(12)
-                        .background(severityColor(alert.severity).opacity(0.09))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(severityColor(alert.severity).opacity(0.25), lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
-                }
+                alertsSection
             }
 
             // Stack summary cards
@@ -362,7 +321,7 @@ struct MainWindowView: View {
                     vm.selectedSection = .projects
                 }
                 statTile("Remote Servers", value: String(vm.snapshot?.remoteServers.count ?? 0), icon: "server.rack", color: .green) {
-                    vm.selectedSection = .servers
+                    vm.selectedSection = .projects
                 }
                 statTile(
                     "AI Agents",
@@ -370,7 +329,7 @@ struct MainWindowView: View {
                     icon: "sparkles",
                     color: (vm.snapshot?.aiAgents?.allCurrent == true) ? .green : .orange
                 ) {
-                    vm.selectedSection = .cliRuntime
+                    vm.selectedSection = .settings
                 }
                 statTile("Accounts", value: String(vm.snapshot?.accounts.count ?? 0), icon: "person.2.fill", color: .purple) {
                     vm.selectedSection = .accounts
@@ -492,14 +451,90 @@ struct MainWindowView: View {
         }
     }
 
+    private var alertsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(vm.activeAlerts) { alert in
+                HStack(spacing: 10) {
+                    Image(systemName: severityIcon(alert.severity))
+                        .foregroundColor(severityColor(alert.severity))
+                        .font(.system(size: 15))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(alert.title).font(.system(size: 13, weight: .semibold))
+                        Text(alert.subtitle).font(.system(size: 11.5)).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if let title = alert.actionTitle, let action = alert.action {
+                        Button(title) { vm.handleAlertAction(action) }
+                            .buttonStyle(.borderedProminent)
+                            .tint(severityColor(alert.severity))
+                            .controlSize(.small)
+                    }
+                    Button {
+                        vm.dismissAlert(alert.id)
+                    } label: {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundColor(.secondary)
+                }
+                .padding(12)
+                .background(severityColor(alert.severity).opacity(0.09))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(severityColor(alert.severity).opacity(0.25), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+        }
+    }
+
+    private var unlinkedRemoteServers: [RemoteServerInfo] {
+        (vm.snapshot?.remoteServers ?? []).filter { $0.localProjectPath == nil }
+    }
+
     private var projectsView: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if !vm.activeAlerts.isEmpty {
+                alertsSection
+            }
             if filteredProjects.isEmpty {
                 emptyPlaceholder("No Backant projects found.\nClick “Scan Folder…” in the sidebar to discover local projects.")
             } else {
                 ForEach(filteredProjects) { proj in
                     projectCard(proj)
                 }
+            }
+            if !unlinkedRemoteServers.isEmpty {
+                DisclosureGroup("Remote-only servers (\(String(unlinkedRemoteServers.count)))") {
+                    VStack(spacing: 8) {
+                        ForEach(unlinkedRemoteServers) { srv in
+                            HStack(spacing: 10) {
+                                PillBadge(text: srv.targetKind.shortLabel, color: targetColor(srv.targetKind))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(srv.name)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(srv.id)
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                Button("Dashboard ↗") { vm.openUrl(srv.detailsUrl) }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                Button("\(srv.targetKind.studioButtonLabel) ↗") { vm.openUrl(srv.studioUrl) }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
+                            .padding(9)
+                            .background(Color.primary.opacity(0.03))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.secondary)
+                .padding(12)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
     }
@@ -932,15 +967,17 @@ struct MainWindowView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
 
-                // Runtime diagnostics paths
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Runtime Diagnostics")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.secondary)
-                    diagnosticRow("backant binary", value: cli?.binaryPath ?? "Not found in PATH")
-                    diagnosticRow("node", value: cli?.nodePath ?? "Not found")
-                    diagnosticRow("npm", value: cli?.npmPath ?? "Not found")
+                // Runtime diagnostics paths (collapsed by default)
+                DisclosureGroup("Runtime Diagnostics") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        diagnosticRow("backant binary", value: cli?.binaryPath ?? "Not found in PATH")
+                        diagnosticRow("node", value: cli?.nodePath ?? "Not found")
+                        diagnosticRow("npm", value: cli?.npmPath ?? "Not found")
+                    }
+                    .padding(.top, 6)
                 }
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(.secondary)
 
                 if let log = vm.cliInstallLog {
                     VStack(alignment: .leading, spacing: 4) {

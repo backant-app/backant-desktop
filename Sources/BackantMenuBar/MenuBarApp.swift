@@ -286,11 +286,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func menuOpenWindow() { showMainWindow() }
     @objc private func menuOpenLogin() { viewModel.openLogin(target: .cloud) }
     @objc private func menuOpenAccounts() { viewModel.openMainWindow(section: .accounts) }
-    @objc private func menuOpenCliRuntime() { viewModel.openMainWindow(section: .cliRuntime) }
+    @objc private func menuOpenCliRuntime() { viewModel.openMainWindow(section: .settings) }
     @objc private func menuRefresh() { Task { await viewModel.refresh(forceNpmCheck: true) } }
     @objc private func menuScanFolder() { viewModel.scanFolderWithPanel() }
     @objc private func menuUpgradeCli() {
-        viewModel.openMainWindow(section: .cliRuntime)
+        viewModel.openMainWindow(section: .settings)
         viewModel.installOrUpgradeCli()
     }
     @objc private func menuToggleLaunchAtLogin() { viewModel.toggleLaunchAtLogin() }

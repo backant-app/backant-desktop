@@ -58,21 +58,17 @@ enum TargetStatus: String {
 }
 
 enum SidebarSection: String, CaseIterable, Identifiable {
-    case overview = "Overview"
     case projects = "Projects"
-    case servers = "Remote Servers"
-    case cliRuntime = "CLI & Runtime"
-    case accounts = "Accounts & Stacks"
+    case accounts = "Accounts"
+    case settings = "Settings"
 
     var id: String { rawValue }
 
     var systemImage: String {
         switch self {
-        case .overview: return "square.grid.2x2"
         case .projects: return "folder"
-        case .servers: return "server.rack"
-        case .cliRuntime: return "terminal"
         case .accounts: return "person.crop.circle"
+        case .settings: return "gearshape"
         }
     }
 }

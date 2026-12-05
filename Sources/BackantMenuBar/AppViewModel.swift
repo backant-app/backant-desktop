@@ -7,7 +7,7 @@ import Sparkle
 final class AppViewModel: ObservableObject {
     @Published var snapshot: BackantSnapshot?
     @Published var isRefreshing = false
-    @Published var selectedSection: SidebarSection = .overview
+    @Published var selectedSection: SidebarSection = .projects
     @Published var selectedProjectPath: String?
     @Published var serverTargetFilter: TargetKind? = nil
     @Published var searchQuery = ""
@@ -394,7 +394,7 @@ final class AppViewModel: ObservableObject {
     func handleAlertAction(_ action: AlertAction) {
         switch action {
         case .upgradeCli:
-            selectedSection = .cliRuntime
+            selectedSection = .settings
             installOrUpgradeCli()
         case .syncAiAgents:
             syncGlobalAiAgents()
