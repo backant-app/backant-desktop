@@ -463,6 +463,15 @@ struct MainWindowView: View {
                         Text(alert.subtitle).font(.system(size: 11.5)).foregroundColor(.secondary)
                     }
                     Spacer()
+                    if alert.id.hasPrefix("expired-"),
+                       let accId = Optional(String(alert.id.dropFirst("expired-".count))),
+                       let expiredAccount = vm.snapshot?.accounts.first(where: { $0.id == accId }) {
+                        Button("Sign Out") {
+                            vm.logoutAccount(expiredAccount)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
                     if let title = alert.actionTitle, let action = alert.action {
                         Button(title) { vm.handleAlertAction(action) }
                             .buttonStyle(.borderedProminent)

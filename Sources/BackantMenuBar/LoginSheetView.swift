@@ -12,6 +12,7 @@ struct LoginSheetView: View {
     @State private var isSubmitting = false
     @State private var statusHint: String?
     @State private var errorMessage: String?
+    @State private var loginCancellation: ProcessCancellationToken?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -114,10 +115,9 @@ struct LoginSheetView: View {
                 Spacer()
 
                 Button("Cancel") {
-                    isPresented = false
+                    cancelLogin()
                 }
                 .keyboardShortcut(.cancelAction)
-                .disabled(isSubmitting)
 
                 if !usePasswordFallback {
                     Button {
@@ -147,6 +147,18 @@ struct LoginSheetView: View {
         }
         .padding(20)
         .frame(width: 430)
+        .onDisappear {
+            loginCancellation?.cancel()
+            loginCancellation = nil
+        }
+    }
+
+    private func cancelLogin() {
+        loginCancellation?.cancel()
+        loginCancellation = nil
+        isSubmitting = false
+        statusHint = nil
+        isPresented = false
     }
 
     private func submitBrowserLogin() {
@@ -156,9 +168,15 @@ struct LoginSheetView: View {
         let svc = vm.service
         let target = selectedTarget
         let label = accountLabel
+        let token = ProcessCancellationToken()
+        loginCancellation = token
         Task.detached(priority: .userInitiated) {
-            let res = svc.browserLogin(target: target, label: label)
+            let res = svc.browserLogin(target: target, label: label, cancellationToken: token)
             await MainActor.run {
+                if token.isCancelled {
+                    return
+                }
+                self.loginCancellation = nil
                 self.isSubmitting = false
                 self.statusHint = nil
                 if res.ok {

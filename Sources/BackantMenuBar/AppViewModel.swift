@@ -36,10 +36,13 @@ final class AppViewModel: ObservableObject {
     private var autoAttemptedSkillSyncVersions: Set<String> = []
     private var updaterController: SPUStandardUpdaterController?
     private static let autoUpdateKey = "backant.autoUpdateCliAndSkills"
+    private static let dismissedAlertsKey = "backant.dismissedAlertIds"
 
     init() {
         self.launchAtLogin = service.isLaunchAtLoginEnabled
         self.autoUpdateCliAndSkills = (UserDefaults.standard.object(forKey: Self.autoUpdateKey) as? Bool) ?? true
+        let savedDismissed = UserDefaults.standard.stringArray(forKey: Self.dismissedAlertsKey) ?? []
+        self.dismissedAlertIds = Set(savedDismissed)
         if Bundle.main.bundleURL.pathExtension == "app" {
             self.updaterController = SPUStandardUpdaterController(
                 startingUpdater: true,
@@ -156,6 +159,7 @@ final class AppViewModel: ObservableObject {
 
     func dismissAlert(_ id: String) {
         dismissedAlertIds.insert(id)
+        UserDefaults.standard.set(Array(dismissedAlertIds), forKey: Self.dismissedAlertsKey)
         notifyBadgeUpdate()
     }
 

@@ -1,6 +1,32 @@
 import AppKit
 import Foundation
 
+final class ProcessCancellationToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private(set) var isCancelled = false
+
+    func attach(_ process: Process) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if isCancelled {
+            return false
+        }
+        self.process = process
+        return true
+    }
+
+    func cancel() {
+        lock.lock()
+        isCancelled = true
+        let proc = process
+        lock.unlock()
+        if let proc, proc.isRunning {
+            proc.terminate()
+        }
+    }
+}
+
 /// Thin macOS bridge that delegates ALL Backant auth, account management, project discovery,
 /// remote server queries, port detection, and deployments to the shared `backant` CLI engine.
 final class BackantDataService {
@@ -95,7 +121,8 @@ final class BackantDataService {
         _ executable: String,
         args: [String],
         cwd: String? = nil,
-        timeoutSeconds: Double = 20
+        timeoutSeconds: Double = 20,
+        cancellationToken: ProcessCancellationToken? = nil
     ) -> (exitCode: Int32, stdout: String, stderr: String, timedOut: Bool) {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: executable)
@@ -103,6 +130,10 @@ final class BackantDataService {
         proc.environment = shellEnvironment()
         if let cwd = cwd {
             proc.currentDirectoryURL = URL(fileURLWithPath: cwd)
+        }
+
+        if let cancellationToken, !cancellationToken.attach(proc) {
+            return (-1, "", "Cancelled", false)
         }
 
         let outPipe = Pipe()
@@ -134,12 +165,16 @@ final class BackantDataService {
 
         let deadline = Date().addingTimeInterval(timeoutSeconds)
         while proc.isRunning && Date() < deadline {
+            if cancellationToken?.isCancelled == true {
+                proc.terminate()
+                break
+            }
             Thread.sleep(forTimeInterval: 0.05)
         }
 
         var timedOut = false
         if proc.isRunning {
-            timedOut = true
+            timedOut = cancellationToken?.isCancelled != true
             proc.terminate()
             let killDeadline = Date().addingTimeInterval(1.0)
             while proc.isRunning && Date() < killDeadline {
@@ -744,7 +779,11 @@ final class BackantDataService {
     }
 
     /// Launches OAuth 2.1 + PKCE browser login via `backant login --web --client backant-desktop`.
-    func browserLogin(target kind: TargetKind, label: String?) -> (ok: Bool, message: String) {
+    func browserLogin(
+        target kind: TargetKind,
+        label: String?,
+        cancellationToken: ProcessCancellationToken? = nil
+    ) -> (ok: Bool, message: String) {
         guard let backant = resolveNodeTool("backant") else {
             return (false, "Backant CLI is not installed yet. Install CLI first.")
         }
@@ -754,7 +793,10 @@ final class BackantDataService {
             args.append(contentsOf: ["--label", clean])
         }
 
-        let res = runProcess(backant, args: args, timeoutSeconds: 195)
+        let res = runProcess(backant, args: args, timeoutSeconds: 195, cancellationToken: cancellationToken)
+        if cancellationToken?.isCancelled == true {
+            return (false, "Cancelled")
+        }
         let parsed = parseCliJson(res.stdout)
         if res.exitCode == 0 && parsed?.success == true {
             let accLabel = parsed?.account?.label ?? "Account"
